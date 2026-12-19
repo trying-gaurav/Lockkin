@@ -917,10 +917,42 @@ export default function App() {
     if (!tokenToUse && user) {
       tokenToUse = await issueBackendSession(user);
     }
+    let currentUser = auth.currentUser;
+    if (!currentUser && user) {
+      currentUser = await new Promise<FirebaseUser | null>((resolve) => {
+        let settled = false;
+        const timer = window.setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            unsub();
+            resolve(auth.currentUser || null);
+          }
+        }, 2500);
+        const unsub = onAuthStateChanged(
+          auth,
+          (fbUser) => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timer);
+              unsub();
+              resolve(fbUser);
+            }
+          },
+          () => {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timer);
+              unsub();
+              resolve(null);
+            }
+          }
+        );
+      });
+    }
     let firebaseIdToken: string | null = null;
-    if (auth.currentUser) {
+    if (currentUser) {
       try {
-        firebaseIdToken = await auth.currentUser.getIdToken();
+        firebaseIdToken = await currentUser.getIdToken();
       } catch {
         firebaseIdToken = null;
       }
@@ -1015,7 +1047,11 @@ export default function App() {
           authHeaders
         );
         if (gatedLoadIdRef.current !== runId) return;
-        loadedByPart[first.part] = mapSubjectPayloadToQuestions(meta, firstPayload);
+        loadedByPart[first.part] = mapSubjectPayloadToQuestions(
+          meta,
+          firstPayload,
+          paperId
+        );
         flushOrdered();
         setGatedLoadingPhy(false);
       } catch (err) {
@@ -1047,7 +1083,11 @@ export default function App() {
                 authHeaders
               );
               if (gatedLoadIdRef.current !== runId) return;
-              loadedByPart[item.part] = mapSubjectPayloadToQuestions(meta, payload);
+              loadedByPart[item.part] = mapSubjectPayloadToQuestions(
+                meta,
+                payload,
+                paperId
+              );
               flushOrdered();
             } catch {
               // Ignore secondary load errors cleanly
@@ -1663,6 +1703,7 @@ export default function App() {
                     : "LockkIn(x) Free Preview"
                 }
                 isSubmittingGated={isSubmittingGated}
+                getAuthHeaders={getGatedAuthHeaders}
               />
             )}
 
@@ -1699,6 +1740,7 @@ export default function App() {
                     ? `${user.name} · ${user.uid.slice(0, 8)}`
                     : "LockkIn(x) Free Preview"
                 }
+                getAuthHeaders={getGatedAuthHeaders}
               />
             )}
 
